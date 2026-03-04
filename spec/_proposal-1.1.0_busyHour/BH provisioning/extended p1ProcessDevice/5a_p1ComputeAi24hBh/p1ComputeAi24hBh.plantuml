@@ -1,0 +1,24 @@
+@startuml p1ComputeEc24hBh
+skinparam responseMessageBelowArrow true
+
+title
+  p1ComputeEc24hBh
+end title
+
+participant "p1Add24hBhKpis\n" as requestor
+participant "p1ComputeEc24hBh\n" as cur #LightCyan
+
+requestor -> cur : { {EthernetContainerList} }
+activate cur #LightCyan
+
+  note over cur
+    Compute 24h BH KPIs:
+    - hourlyValues = list of aggregated 15min values per hour
+    - BH value = max(hourlyValues)
+  end note
+
+
+requestor <-- cur : { {EthernetContainerBhKpis} }
+deactivate cur
+
+@enduml

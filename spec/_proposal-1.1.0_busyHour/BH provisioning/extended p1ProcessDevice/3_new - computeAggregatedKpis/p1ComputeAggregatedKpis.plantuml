@@ -1,0 +1,98 @@
+@startuml p1ComputeAggregatedKpis
+skinparam responseMessageBelowArrow true
+
+title
+  p1ComputeAggregatedKpis
+end title
+
+participant "p1CreateResultCc\n" as requestor
+participant "p1ComputeAggregatedKpis\n" as cur #LightCyan
+database "DataStore" as ds
+participant "p1Add24hBhKpis" as addBh #LightCyan
+
+requestor -> cur : { {parameters},\n{interfaceMetadataListOld},\n{interfaceMetadataList},\nmountName,\n{resultCc} }
+activate cur #LightCyan
+
+  note over cur #LightCoral
+    Compare mostRecentPeriodEndTimes old vs new
+    -> determine whether KPIs must be aggregated
+
+    <code>
+    example: device has 2 interfaces A & B
+    E1: A:  ts1=2     => B has a date change, but A does not,
+            ts2=2        no BH computation, as we need to wait
+        B:  ts1=2        for A to also have complete data
+            ts2=3
+
+    E2: A:  ts1=2     => no date change, data not yet complete
+            ts2=2        for day2, no BH computation
+        B:  ts1=2
+            ts2=2
+
+    E3: A:  ts1=3     => A already has complete data for day2
+            ts2=3
+        B:  ts1=2        B now also has => compute BH!
+            ts2=3
+    </code>
+  end note
+
+  note over cur
+    init comparison flag:
+    dayComplete := true
+  end note
+  note over cur #LightGray
+    if it remains true,
+    aggregated KPIs will be computed 
+  end note
+
+
+  loop EACH record in interfaceMetadataList
+    note over cur
+      <u>DetermineInterfacesWithDateChange</u>
+      - get recordOld = interfaceMetadataListOld[record.uuid]
+      - curDate = extract date from record.mostRecentPeriodEndTime
+      - oldDate = extract date from recordOld.mostRecentPeriodEndTime
+
+      IF NOT (( (oldDate == today) || recordOld does not exist)
+          && (newDate is newer than oldDate))
+        THEN dayComplete := false
+             break
+    end note
+    note over cur #LightGray
+      - if recordOld does not exist, e.g. because interface is new,
+        we handle it like data for the day is complete
+      - as soon as we see an interface where data for the previous day
+        is not considered as complete, set the dayComplete flag to false
+        and stop comparison (we already know that we need to wait for at least
+        one interface to get completed)
+    end note
+  end loop
+
+  note over cur
+    IF (dayComplete == false)
+      THEN return resultCc and exit
+  end note
+  requestor <-- cur : { {resultCc} }
+
+  == Else: Aggregation ==
+  note over cur
+    get batch
+    from dataStore
+  end note
+  cur -> ds: { {mountName} }
+  cur <-- ds: { {batch} }
+
+  cur -> addBh: { {/parameters/sub-function=p1Add24hBhKpis},\n{resultCc},\n{batch} }
+  activate addBh #LightCyan
+    note over addBh
+      Compute and add
+      24h BH KPIs
+      to resultCc
+    end note
+  cur <-- addBh: { {resultCc} }
+  deactivate addBh
+
+requestor <-- cur : { {resultCc} }
+deactivate cur
+
+@enduml

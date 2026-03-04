@@ -1,0 +1,71 @@
+@startuml 01_p1StreamKpiData
+skinparam responseMessageBelowArrow true
+
+title
+  p1StreamPmData
+end title
+
+participant "embedYourself\n" as embed
+participant "p1StreamKpiData\n" as cur #LightCyan
+participant "p1LoadParameters\n" as p1LoadParams 
+participant "p1ResolveEsAddress\n" as p1ResolveEsAddr 
+participant "p1InitKafka\n" as p1InitKafka
+participant "p1ProcessAggregatedKpis" as p1Kpi #LightCyan
+
+note right embed
+  Automatically starts
+  p1StreamPmData
+end note
+embed -> cur : {}
+activate cur
+
+  'Parameters
+  cur -> p1LoadParams : {functionName=\n"p1Stream24hKpiData"}
+  activate p1LoadParams
+    note over p1LoadParams
+      Loads parameters
+      from configFile
+    end note
+  cur <-- p1LoadParams : { {parameters}\n{configFile} }
+  deactivate p1LoadParams
+
+
+  ' Resolve address of DataStore
+  cur -> p1ResolveEsAddr : { {parameters}\n{configFile}\nesName }
+  activate p1ResolveEsAddr
+    note over p1ResolveEsAddr
+      Resolves ES address
+      (dataStore)
+    end note
+  cur <-- p1ResolveEsAddr : { {esAddress} }
+  deactivate p1ResolveEsAddr
+
+
+  ' Kafka
+  note over cur #LightCoral
+    needs a new kafka client,
+    as data will be provided to a new topic
+  end note
+  cur -> p1InitKafka : { {parameters}\n{configFile} }
+  activate p1InitKafka
+
+    note over p1InitKafka
+      Resolves Kafka address
+      Establishes session
+    end note
+
+  cur <-- p1InitKafka
+  deactivate p1InitKafka
+
+  ' Compute KPIs
+  loop endless
+    cur -> p1Kpi: { {parameters}\n{dataStoreEsClient} }
+    activate p1Kpi #LightCyan
+    note over p1Kpi
+      Process KPIs
+    end note
+    cur <-- p1Kpi
+    deactivate p1Kpi
+  end loop
+
+@enduml

@@ -1,0 +1,190 @@
+@startuml 02_p1ProcessAggregatedKpis
+skinparam responseMessageBelowArrow true
+
+title
+  p1ProcessAggregatedKpis
+end title
+
+participant "p1ProcessDevice\n" as requestor
+participant "p1ProcessAggregatedKpis" as cur  #LightCyan
+database "dataStore" as ds
+participant "p1fieldsFilter" as fieldsFilter #LightCyan
+participant "p1ExtractRelevantRecords" as extract #LightCyan
+participant "p1ComputeAirIfBh" as airBH #LightCyan
+participant "p1ComputeEthContainerBh" as ethBH #LightCyan
+participant "p1FormattingKpiOutput" as output #LightCyan
+participant "p1FormattingQmOutput" as outputQm #LightPink
+participant "p1TransmittingKafka" as kafka
+participant "p1StoringKpis" as storing #LightCyan
+
+
+note over cur #LightPink
+  For BH aggregation all resultCcs
+  need to be read.
+  This also is necessary for
+  gathering quality monitoring statistics.
+  -> could be done as part of this process!
+end note
+
+requestor -> cur : { {parameters},\n{dataStoreEsClient} }
+activate cur #LightCyan
+
+  'get deviceList from dataStore
+  cur -> ds
+  note over cur
+    <u>retrieveListOfDevices</u>
+    Fetch deviceList
+    from DataStore
+  end note
+  cur <-- ds: { {deviceList} }
+
+  'Iterate over devices
+      note over cur #LightGreen
+        Loop over devices -->
+      end note
+
+  note over cur
+    Initialize deviceKpiData
+    object
+  end note
+  loop FOR EACH mountName in deviceList
+
+    'read device.batch
+    note over cur
+      <u>readBatchDataFromDs</u>
+      Read complete batch
+      for mountName from DataStore
+    end note
+    cur -> ds: { mountName }
+    cur <-- ds: { {batch} }
+
+      'Iterate over batch.resultCc
+        note over cur #LightGreen
+          Loop over resultCcs -->
+        end note
+      note over cur
+        initialize deviceData
+      end note
+      loop FOR EACH resultCc in batch
+        cur -> fieldsFilter: { {resultCc}, fieldsFilter }
+          activate fieldsFilter
+          note over fieldsFilter
+            Apply fieldsFilter
+          end note
+          cur <-- fieldsFilter: { {filteredResultCc} }
+          deactivate fieldsFilter
+
+        cur -> extract: { {filteredResultCc}, {deviceData} }
+          activate extract #LightCyan
+          note over extract
+            Extract relevant attributes for
+            AirInterface & EthContainer, 
+            where granularity==15min &&
+            periodEndTime from yesterday.
+            Transform data format.
+            Add processed resultCc data
+            to deviceData.
+
+            Could also read QM statistics here
+          end note
+          cur <-- extract: { {pmData}, {qmStatistics} }
+          deactivate extract
+
+    end loop
+
+    note over cur #LightPink
+      Possibly some step
+      to further process qmStatistics
+    end note
+
+    note over cur #LightGreen
+      Now relevant data from all resultCcs
+      has been merged in deviceData object
+    end note
+
+    ' compute BH KPIs -->
+    cur -> airBH: { {deviceData/airInterfaces} }
+      activate airBH #LightCyan
+      note over airBH
+        Compute AirInterface
+        BH KPIs
+      end note
+      cur <-- airBH: { {airInterfaceBhKpis} }
+      deactivate airBH
+
+    cur -> ethBH: { {deviceData/ethernetContainers} }
+      activate ethBH #LightCyan
+      note over ethBH
+        Compute EthernetContainer
+        BH KPIs
+      end note
+      cur <-- ethBH: { {ethernetContainerBhKpis} }
+      deactivate ethBH
+
+    ' Add data for single device to data object for all devices
+    note over cur
+      Add interface info and BH KPIs
+      for currently processed device
+      to deviceKpiData
+    end note
+
+    note over cur #LightCoral
+      deviceKpiData now only has
+      BH KPIs, but additional 24h KPIs
+      (not covered by 24h deviceData)
+      would also be possible
+    end note
+  end loop
+
+  ' create output
+  cur -> output: { {deviceKpiData} }
+    activate output #LightCyan
+    note over output
+      Create outputFormat
+    end note
+    cur <-- output: { {formatName,\n{outputFormat} }
+    deactivate output
+
+  ' create QM output
+  cur -> outputQm: { {qmStatistics} }
+    activate outputQm #LightPink
+    note over outputQm
+      Create outputQmFormat
+    end note
+    cur <-- outputQm: { {formatName,\n{outputQmFormat} }
+    deactivate outputQm
+
+  ' transmit output
+  cur -> kafka: { {/parameters/sub-function=p1TransmittingKafka}, \n{configFile}, \n{outputFormat} }
+    activate kafka
+    note over kafka
+      Transmit object
+      to Kafka
+    end note
+    cur <-- kafka
+    deactivate kafka
+  
+  ' transmit outputQm
+  cur -> kafka: { {/parameters/sub-function=p1TransmittingKafka}, \n{configFile}, \n{outputQmFormat} }
+    activate kafka
+    note over kafka
+      Transmit object
+      to Kafka
+      (QM statistics)
+    end note
+    cur <-- kafka
+    deactivate kafka
+
+  ' store KPIs in dataStore for 3DBH, weekly_BH
+  cur -> storing: { {dataStoreEsClient}, \n{deviceKpiData} }
+    activate storing
+    note over storing
+      Store KPIs for
+      further aggregations
+    end note
+    cur <-- storing
+    deactivate storing
+
+deactivate cur
+
+@enduml

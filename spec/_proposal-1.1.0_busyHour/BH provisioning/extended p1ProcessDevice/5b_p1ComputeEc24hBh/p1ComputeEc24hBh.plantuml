@@ -1,0 +1,24 @@
+@startuml p1ComputeAi24hBh
+skinparam responseMessageBelowArrow true
+
+title
+  p1ComputeAi24hBh
+end title
+
+participant "p1Add24hBhKpis\n" as requestor
+participant "p1ComputeAi24hBh\n" as cur #LightCyan
+
+requestor -> cur : { {airInterfaceList} }
+activate cur #LightCyan
+
+  note over cur
+    Compute 24h BH KPIs:
+    - hourlyValues = list of aggregated 15min values per hour
+    - BH value = max(hourlyValues)
+  end note
+
+
+requestor <-- cur : { {airInterfaceBhKpis} }
+deactivate cur
+
+@enduml

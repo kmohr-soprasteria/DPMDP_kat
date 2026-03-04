@@ -1,0 +1,113 @@
+@startuml p1ProcessDevice_neu
+skinparam responseMessageBelowArrow true
+
+title
+  p1ProcessDevice
+end title
+
+participant "p1StreamPmData\n" as requestor
+participant "p1ProcessDevice\n" as cur
+participant "p1LoadRawCc\n" as p1AddRaw
+participant "p1CreateResultCc\n" as p1ResultCc
+participant "p1Formatting\nOutputApt" as p1OutputApt
+participant "p1Formatting\nOutputOnf" as p1OutputOnf
+participant "p1Transmitting\nKafka" as p1Trans
+participant "p1Storing\n" as p1Store
+
+
+requestor -> cur : { mountName,\n{parameters},\n{configFile},\n{mwdiReplicaEsClient},\n{dataStoreEsClient} }
+activate cur
+
+  cur -> p1AddRaw : { mountName,\n{/parameters/sub-function=loadRawCc},\n{mwdiReplicaEsClient},\n{dataStoreEsClient} }
+  activate p1AddRaw
+
+    note over p1AddRaw
+      - Loads rawCc from MWDI ES
+      - Reduces structure of rawCc
+      - Deletes PM data that has
+        already been processed in past
+    end note
+
+  note over cur #LightCoral
+    p1LoadRawCc reads mostRecentPeriodEndTimes
+    from PREVIOUS run for filtering.
+    These are needed here to compare against
+    the mostRecentPeriodEndTimes from
+    this run (returned by p1CreateResultCc)
+  end note
+  cur <-- p1AddRaw : { {rawCc},\n<color:red>{interfaceMetadataListOld}</color>}
+  deactivate p1AddRaw
+
+
+  note over cur #LightCoral
+    handover the old mostRecentPeriodEndTime info
+    for 24h KPI aggregation
+    mountName required for reading from dataStore
+  end note
+  cur -> p1ResultCc : { <color:red>mountName</color>,\n{/parameters/sub-function=createResultCc},\n{rawCc},\n<color:red>{interfaceMetadataListOld}</color> }
+  activate p1ResultCc
+
+    note over p1ResultCc
+      - Creates resultCc from rawCc
+      - Processes and complements PM data
+      
+      - <color:red>24h KPI aggregation</color>
+    end note
+
+  note over cur #LightCoral
+    the returned resultCc contains
+    a block with 24h BH KPIs,
+    IF they were computed (only if
+    data of previous day already
+    is available)
+  end note
+
+  cur <-- p1ResultCc :  { {resultCc},\n{interfaceMetadataList} }
+  deactivate p1ResultCc
+
+  cur -> p1OutputApt : { {resultCc} }
+  activate p1OutputApt
+
+    note over p1OutputApt
+      Creates aptOutputFormat
+      from resultCc
+    end note
+
+  cur <-- p1OutputApt : { formatName,\n{outputFormat} }
+  deactivate p1OutputApt
+
+  cur -> p1OutputOnf : { {resultCc} }
+  activate p1OutputOnf
+
+    note over p1OutputOnf
+      Creates onfOutputFormat
+      from resultCc
+    end note
+
+  cur <-- p1OutputOnf : { formatName,\n{outputFormat} }
+  deactivate p1OutputOnf
+
+  cur -> p1Trans : { {/parameters/sub-function=p1TransmittingKafka},\n{configFile},\n[outputFormat] }
+  activate p1Trans
+
+    note over p1Trans
+      Transmits object
+      to Kafka
+    end note
+
+  cur <-- p1Trans
+  deactivate p1Trans
+
+  cur -> p1Store : { {dataStoreEsClient},\n{resultCc},\n{interfaceMetadataList} }
+  activate p1Store
+
+    note over p1Store
+      Stores resultCc
+    end note
+
+  cur <-- p1Store
+  deactivate p1Store
+
+deactivate cur
+
+@enduml

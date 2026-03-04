@@ -1,0 +1,108 @@
+@startuml p1Add24hBhKpis
+skinparam responseMessageBelowArrow true
+
+title
+  p1Add24hBhKpis
+end title
+
+participant "p1Compute\nAggregatedKpis" as requestor
+participant "p1Add24hBhKpis\n" as cur #LightCyan
+participant "p1FieldsFilter\n" as fieldsFilter
+participant "p1ExtractRelevant\nKpiInputData" as extract #LightCyan
+participant "p1ComputeAi24hBh" as bhAi #LightCyan
+participant "p1ComputeEc24hBh" as bhEc #LightCyan
+
+requestor -> cur : { {parameters},\n{resultCc},\n{batch} }
+activate cur #LightCyan
+
+  note over cur
+    <u>PrepListOfResultCcs</u>
+    concat resultCcs from batch and resultCc
+    resultCcList := {all batch.resultCc, resultCc}
+  end note
+
+  note over cur
+    init deviceData
+  end note
+  note over cur #LightGray
+    deviceData: object with
+      - airInterfaceList
+        - uuid, externalLabel, [pmData]
+      - ethernetContainerList
+        - uuid, originalLtpName, [pmData]
+
+    pmData = array with periodEndTime
+             and attributes from resultCc,
+             which are relevant for
+             KPI computation
+  end note
+
+  == Prepare KPI input data ==
+  loop EACH inputResultCc in resultCcList
+    'apply fields filter
+    cur -> fieldsFilter: { {inputResultCc}, parameters.fieldsFilter }
+    activate fieldsFilter
+
+      note over fieldsFilter
+        Apply fieldsFilter
+      end note
+    
+    cur <-- fieldsFilter: { {filteredInputResultCc}}
+    deactivate fieldsFilter
+
+    'additional filtering, add remaining data to deviceData
+    cur -> extract: { {filteredInputResultCc}, {deviceData} }
+    activate extract #LightCyan
+
+      note over extract
+        Extract relevant attributes for
+        KPI computation (AirIf, EthContainer),
+        where granularity==15min AND periodEndTime
+        from <i>yesterday</i>.
+        Add remaining data (transformed)
+        to deviceData.
+      end note
+    
+    cur <-- extract: { {deviceData} }
+    deactivate extract
+  end loop
+
+  == Compute 24h BH KPIs ==
+  
+  'AirInterface
+  cur -> bhAi: { {deviceData.airInterfaceList} }
+  activate bhAi #LightCyan
+
+    note over bhAi
+      Compute 24h BH Kpis
+      (AirInterface)
+    end note
+
+  cur <-- bhAi: { {airInterfaceBhKpis} }
+  deactivate bhAi
+
+  'EthernetContainer
+  cur -> bhEc: { {deviceData.ethernetContainerList} }
+  activate bhEc #LightCyan
+
+    note over bhEc
+      Compute 24h BH Kpis
+      (EthernetContainer)
+    end note
+
+  cur <-- bhEc: { {ethernetContainerBhKpis} }
+  deactivate bhEc
+
+  'add them to resultCc
+  note over cur
+    Add computed BH KPIs
+    for AirInterface and
+    EthernetContainer as
+    separate block
+    to resultCc from input
+  end note
+
+requestor <-- cur : { {resultCc} }
+deactivate cur
+
+@enduml
