@@ -1,0 +1,91 @@
+@startuml p1ProcessDevice
+skinparam responseMessageBelowArrow true
+
+title
+  p1ProcessDevice
+end title
+
+participant "p1StreamPmData\n" as requestor
+participant "p1ProcessDevice\n" as p1ProcDev
+participant "p1LoadRawCc\n" as p1AddRaw
+participant "p1CreateResultCc\n" as p1CreateResCc
+participant "p1Formatting\nOutputApt" as p1OutputApt
+participant "p1Formatting\nOutputOnf" as p1OutputOnf
+participant "p1Transmitting\nKafka" as p1Trans
+participant "p1Storing\n" as p1Store
+
+
+requestor -> p1ProcDev : { mountName,\n{parameters},\n{configFile},\n{mwdiReplicaEsClient},\n{dataStoreEsClient} }
+activate p1ProcDev
+
+  p1ProcDev -> p1AddRaw : { mountName,\n{/parameters/sub-function=loadRawCc},\n{mwdiReplicaEsClient},\n{dataStoreEsClient} }
+  activate p1AddRaw
+
+    note over p1AddRaw
+      - Loads rawCc from MWDI ES
+      - Reduces structure of rawCc
+      - Deletes PM data that has
+        already been processed in past
+    end note
+
+  p1ProcDev <-- p1AddRaw : { {rawCc} }
+  deactivate p1AddRaw
+
+  p1ProcDev -> p1CreateResCc : { {/parameters/sub-function=createResultCc},\n{rawCc} }
+  activate p1CreateResCc
+
+    note over p1CreateResCc
+      - Creates resultCc from rawCc
+      - Processes and complements PM data
+      - <color:red>Derives quality statistics</color>
+    end note
+
+  p1ProcDev <-- p1CreateResCc :  { {resultCc},\n{interfaceMetadataList},\n<color:red>[qualityStatistics]</color> }
+  deactivate p1CreateResCc
+
+  p1ProcDev -> p1OutputApt : { {resultCc} }
+  activate p1OutputApt
+
+    note over p1OutputApt
+      Creates aptOutputFormat
+      from resultCc
+    end note
+
+  p1ProcDev <-- p1OutputApt : { formatName,\n{outputFormat} }
+  deactivate p1OutputApt
+
+  p1ProcDev -> p1OutputOnf : { {resultCc} }
+  activate p1OutputOnf
+
+    note over p1OutputOnf
+      Creates onfOutputFormat
+      from resultCc
+    end note
+
+  p1ProcDev <-- p1OutputOnf : { formatName,\n{outputFormat} }
+  deactivate p1OutputOnf
+
+  p1ProcDev -> p1Trans : { {/parameters/sub-function=p1TransmittingKafka},\n{configFile},\n[outputFormat] }
+  activate p1Trans
+
+    note over p1Trans
+      Transmits object
+      to Kafka
+    end note
+
+  p1ProcDev <-- p1Trans
+  deactivate p1Trans
+
+  p1ProcDev -> p1Store : { {dataStoreEsClient},\n{resultCc},\n{interfaceMetadataList},\n<color:red>[qualityStatistics]</color> }
+  activate p1Store
+
+    note over p1Store
+      Stores resultCc
+    end note
+
+  p1ProcDev <-- p1Store
+  deactivate p1Store
+
+deactivate p1ProcDev
+
+@enduml

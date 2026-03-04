@@ -1,0 +1,94 @@
+@startuml proposal-qualityMonitoring
+skinparam responseMessageBelowArrow true
+
+title
+  todo
+end title
+
+participant "embedYourself" as embed
+participant "gather cur data" as cur
+database "dataStore" as ds
+participant "dataProvisioning\n(service or Kafka?)" as transmit
+
+note right embed
+  Automatically starts,
+  cycical process
+end note
+embed -> cur : {}
+activate cur
+
+== QM data gathering ==
+  note over cur #LightGreen
+    For gathering QM data, all
+    resultCcs must be traversed
+    -> to compute BH KPIs, this
+    must also be done
+    --> QM data could be gathered as
+    part of the aggregation process,
+    rather than in an own process!
+  end note
+
+  note over cur
+    get list of devices
+    in datastore
+  end note
+  cur -> ds
+  cur <-- ds: {deviceList}
+
+  note over cur
+    iterate over devices
+  end note
+  loop EACH mountName in deviceList
+    note over cur
+      get all resultCCs
+      (batch)
+    end note
+    cur -> ds: {mountName}
+    cur <-- ds: {batch}
+
+    loop EACH resultCc in batch
+      note over cur
+        Count the number of 15min PM records
+        for each interface separately
+
+        tb decided: only for yesterday (completely),
+        or constantly
+
+        PROPOSAL: only yesterday
+      end note
+
+      note over cur
+        Write the count for each
+        interface for yesterday
+        to datastore/device/interfaceMetadata
+        IF data availability for multiple days
+        shall be served via an own service
+
+        (If datav shall just be transmitted once via
+        Kafka directly after retrieval, we
+        don't need to store it)
+      end note
+      cur -> ds: {mountName, countsPerInterface}
+      cur <-- ds
+    end loop
+
+
+    note over cur #LightCoral
+      If data provisioning
+      shall not be a regular service,
+      but as a message via Kafka:
+      add the countsPerInterface
+      to the output object;
+      apply provisioning in same fashion
+      as for PM data;
+      compute % values for interface + devices
+    end note
+
+  end loop 
+
+
+  cur -> transmit: to be decided
+
+@enduml
+
+
